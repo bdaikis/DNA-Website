@@ -9,7 +9,7 @@ async function play(i){
  const next=++generation
  $('#warning').textContent=''
  for(const track of tracks.slice(1))if(track!==tracks[i])track.pause()
- current=i;options.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+ current=i;sound.dataset.active=String(i>0);options.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
  if(i)try{await tracks[i].play()}catch(err){if(next===generation){play(0);$('#warning').textContent='Audio unavailable. Try a different browser.'}}
 }
 let generation=0
@@ -17,7 +17,7 @@ options.forEach((btn,i)=>btn.onclick=()=>play(i))
 document.addEventListener('visibilitychange',()=>{if(current&&document.hidden)play(0)})
 
 // The cloth reacts only in the margins. A keyboard or touch reader never needs to move a cursor.
-const cloth=$('.tapestry'),ctx=cloth.getContext('2d'),hero=$('#start')
+const cloth=$('.tapestry'),ctx=cloth.getContext('2d'),hero=$('main')
 let cw=0,ch=0,tx=-500,ty=-500,px=tx,py=ty,loop=0,tiles=[]
 function size(){
  const scale=Math.min(devicePixelRatio,2)
@@ -66,39 +66,141 @@ hero.onpointermove=e=>{
 }
 hero.onpointerleave=()=>{tx=px=-500;ty=py=-500;weave()}
 new ResizeObserver(size).observe(cloth);size()
-const map=$('#world'),info=$('#info'),view=$('#zoomMap'),theme=themes[1],wide=shape(),local=shape(home,true)
-
-const image=draw(wide,theme,-1,'intro')
-view.innerHTML=image
-const [sx,sy]=wide.sg
-const anchor=[sx/5.6,sy/5.6]
-const globe=view.querySelector('svg'),markers=globe.querySelector('#intro-Markers')
-globe.style.transformOrigin=anchor.join('% ')+'%'
-const sky=$('#sky'),reveal=$('#reveal'),photos=all('.photo'),bar=$('#progress'),skip=$('.skip')
-let scheduled=false
-function renderScroll(){
- scheduled=false
- const h=innerHeight,top=scrollY
- bar.style.transform='scaleX('+clamp(top/Math.max(1,document.documentElement.scrollHeight-h))+')'
- const bottom=$('#end').getBoundingClientRect().top<h*.5
- skip.href=bottom?'#start':'#end'
- skip.lastChild.textContent=bottom?'Back to title':'Skip to globe'
- const b=reveal.getBoundingClientRect()
- const frozen=reduce.matches||h<=500
- const p=frozen?0:clamp(-b.top/Math.max(1,b.height-reveal.querySelector('.pin').offsetHeight))
- const u=clamp((p-.06)/.92),eased=.5-Math.cos(u*Math.PI)/2
- sky.style.opacity=String(1-clamp((p-.07)/.26))
- sky.style.transform='scale('+(1-.22*clamp(p/.35))+')'
- markers.style.opacity=String(clamp((p-.75)/.18));globe.style.transform='translate('+((50-anchor[0])*(1-eased))+'%,'+((50-anchor[1])*(1-eased))+'%) scale('+Math.pow(13,1-eased)+')'
- for(const pic of photos){
-  const r=pic.getBoundingClientRect()
-  const drift=frozen?0:clamp((r.top+r.height*.5-h*.5)/h,-.5,.5)*25
-  pic.style.setProperty('--y',(58+drift)+'%')
- }
+const map=$('#world'),info=$('#info'),atlas=$('#atlas'),theme=themes[1],wide=shape(),local=shape(home,true)
+const sound=$('#sound'),panel=$('#options')
+function menu(open){
+ panel.hidden=!open
+ sound.setAttribute('aria-expanded',String(open))
 }
-function update(){if(!scheduled){scheduled=true;requestAnimationFrame(renderScroll)}}
-addEventListener('scroll',update,{passive:true});addEventListener('resize',update)
-reduce.addEventListener('change',()=>{update();weave()});renderScroll()
+sound.onclick=()=>menu(panel.hidden)
+panel.onclick=e=>{
+ if(e.target.closest('button')){menu(false);sound.focus()}
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))menu(false)})
+document.addEventListener('focusin',e=>{if(!e.target.closest('header'))menu(false)})
+
+// The two original lines share a baseline in the masthead. Measure again after
+// font loads and orientation changes so the same words travel in both directions.
+const lines=all('h1 > *'),enter=$('.enter'),back=$('#home'),present=$('.present'),flower=$('.flower'),stage=$('#stage')
+let layout=[],progress=0,target=0,tick=0,last=0,snapTimer=0
+function measure(){
+ lines.forEach(el=>el.style.transform='none')
+ const [one,two]=lines.map(el=>el.getBoundingClientRect())
+ const mast=atlas.offsetTop
+ const ratio=Math.min(mast*.54/one.height,(innerWidth-134)/(one.width+two.width+one.height*.23))
+ const space=one.height*.23*ratio
+ back.style.width=(one.width+two.width)*ratio+space+12+'px'
+ layout=[one,two].map((box,i)=>({
+  x:(i?1:-1)*((i?one.width:two.width)*ratio+space)/2,
+  y:mast/2-one.top-one.height/2,height:one.height,ratio
+ }))
+ paint()
+}
+function paint(){
+ const p=reduce.matches?Number(progress>=.5):progress
+ const intro=clamp(1-p*2.6)
+ // Allow the words to move apart before closing the gap between baselines.
+ const rise=1-clamp(1-p/.79)**2
+ const spread=clamp((p-.1)/.62)
+ const join=spread*spread*(3-2*spread)
+ const align=clamp((p-.7)/.3)
+ for(const [i,{x,y,height,ratio}] of layout.entries()){
+  const scale=ratio+(1-ratio)*clamp(1-p/.7)**2
+  const separation=height*scale*(1-align*align*(3-2*align))
+  const dy=y*rise+i*(separation-height)
+  lines[i].style.transform='translate('+x*join+'px,'+dy+'px) scale('+scale+')'
+ }
+ flower.style.opacity=enter.style.opacity=intro
+ present.style.opacity=clamp(1-p*7)
+ present.style.transform='translateY('+(-220*p)+'px)'
+ flower.style.transform='scale('+(1-.45*p)+')'
+ cloth.style.opacity=1-p*.63
+ atlas.style.opacity=clamp((p-.09)*1.55)
+ stage.style.transform='translateY('+(1-p)*6+'%) scale('+(.18+.82*p)+')'
+ $('.hint').style.opacity=clamp((p-.76)/.24)
+}
+function animate(time){
+ const dt=clamp(time-last,1,48)
+ last=time
+ progress+=(target-progress)*(1-Math.exp(-dt/65))
+ if(Math.abs(target-progress)<.001)progress=target
+ paint()
+ tick=progress===target?0:requestAnimationFrame(animate)
+}
+function seek(value){
+ target=clamp(value)
+ if(reduce.matches){progress=target;paint()}
+ else if(!tick){last=performance.now();tick=requestAnimationFrame(animate)}
+}
+function go(globe){
+ clearTimeout(snapTimer)
+ menu(false)
+ if(!globe&&zoomed)loadView(false,-1)
+ const focus=document.activeElement
+ atlas.inert=!globe
+ back.hidden=!globe
+ enter.hidden=globe
+ present.setAttribute('aria-hidden',String(globe))
+ seek(globe?1:0)
+ if(globe&&focus===enter)back.focus({preventScroll:true})
+ if(!globe&&(focus===back||atlas.contains(focus)))enter.focus({preventScroll:true})
+}
+function settle(){go(target>=.5)}
+enter.onclick=()=>go(true)
+back.onclick=()=>go(false)
+$('.hint button').onclick=()=>loadView(true,-1)
+new ResizeObserver(measure).observe(hero)
+document.fonts.ready.then(measure)
+reduce.addEventListener('change',()=>{weave();settle()})
+measure()
+
+// Keep the document fixed. Wheel deltas drive depth until input pauses.
+// A vertical swipe on the globe returns to the title, a lateral drag rotates it.
+addEventListener('wheel',e=>{
+ if(dialog.open||e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)||!e.deltaY)return
+ e.preventDefault()
+ const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?innerHeight:1)
+ if((target===0&&delta<0)||(target===1&&delta>0))return
+ clearTimeout(snapTimer)
+ menu(false)
+ seek(target+delta/clamp(innerHeight*.22,132,184))
+ snapTimer=setTimeout(settle,155)
+},{passive:false})
+let swipe=null
+hero.addEventListener('touchstart',e=>{
+ if(e.touches.length!==1){swipe=null;settle();return}
+ const t=e.touches[0]
+ swipe={x:t.clientX,y:t.clientY,from:target,vertical:null}
+},{passive:true})
+hero.addEventListener('touchmove',e=>{
+ if(!swipe)return
+ const t=e.touches[0],dx=t.clientX-swipe.x,dy=swipe.y-t.clientY
+ if(swipe.vertical===null&&Math.hypot(dx,dy)>7)swipe.vertical=Math.abs(dy)>Math.abs(dx)
+ if(swipe.vertical){
+  clearTimeout(snapTimer)
+  seek(swipe.from+dy/clamp(innerHeight*.32,110,300))
+ }
+},{passive:true})
+function finishSwipe(){
+ if(swipe?.vertical)settle()
+ swipe=null
+}
+hero.addEventListener('touchend',finishSwipe)
+hero.addEventListener('touchcancel',finishSwipe)
+addEventListener('keydown',e=>{
+ if(dialog.open||e.ctrlKey||e.altKey||e.metaKey)return
+ if(e.key==='Escape'){
+  if(!panel.hidden){menu(false);sound.focus()}
+  else if(zoomed)loadView(who>=0,-1)
+  else go(false)
+  return
+ }
+ if(e.key===' '&&e.target.closest('button'))return
+ if(['ArrowDown','PageDown','End',' ','ArrowUp','PageUp','Home'].includes(e.key)){
+  e.preventDefault()
+  go(['ArrowDown','PageDown','End',' '].includes(e.key)&&!(e.key===' '&&e.shiftKey))
+ }
+})
 
 const story=[
  ['Two years in Singapore','The morning I told my sister I was leaving, she had already ordered for both of us. Two kopi O, one set of kaya toast. We’d been splitting breakfast since school.',
@@ -122,9 +224,8 @@ function article(){
  dialog.scrollTop=0
 }
 function read(){article();dialog.showModal()}
-$('.open').onclick=read;$('#lang').onclick=()=>{lang=1-lang;article()}
+$('#lang').onclick=()=>{lang=1-lang;article()}
 $('.close').onclick=()=>dialog.close()
-dialog.addEventListener('close',()=>document.body.style.overflow='')
 dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()})
 
 const excerpts=['My sister asked when I was coming back. I opened my calendar to check the next long weekend. She meant for good.','I used to take the last bus back to KL on Fridays. A few years later, I found myself asking my parents to come down for the weekend instead.','The workshop in Kuala Lumpur was where I learned the trade. In Singapore I got to teach it. I still call my old boss when I get stuck.']
@@ -136,26 +237,32 @@ function drawMap(){
  const scene=zoomed?local:centre===home?wide:shape(centre)
  map.classList.toggle('city',zoomed)
  map.innerHTML=draw(scene,theme,who,'explore')
+ map.querySelector('svg').setAttribute('viewBox','30 30 500 500')
  const positions=zoomed?[[-70,28],[12,58],[78,-10]].map(([a,b])=>[scene.sg[0]+a,scene.sg[1]+b]):scene.pts[0].visible?[scene.sg]:[]
  positions.forEach(([x,y],i)=>{
   const b=button(map,'',()=>loadView(true,zoomed?i:-1),'place')
   b.setAttribute('aria-label',zoomed?authors[i]:'Singapore')
-  b.style.left=x/5.6+'%';b.style.top=y/5.6+'%'
+  b.style.left=(x-30)/5+'%';b.style.top=(y-30)/5+'%'
  })
 }
 function loadView(city,index){
  const previous=zoomed
  zoomed=city;who=index;centre=home;drawMap()
- const top=city?'Singapore · '+(index<0?'Three writers':'Fictional excerpt'):'Explore the archive'
- const title=!city?'Across the globe':index<0?'Singapore':authors[index]
- const story=!city?'Drag to turn the globe. Select Singapore to meet three writers.':index<0?'Choose a writer to see their journey.':excerpts[index]
- info.innerHTML='<span class="caps">'+top+'</span><h2>'+title+'</h2><p>'+story+'</p><div class="links"></div>'
- const links=info.querySelector('.links')
- if(!city){button(links,'Singapore · 3 stories',()=>loadView(true,-1));button(links,'Read Nadia’s story',read,'back')}
- if(city&&index===-1)authors.forEach((a,i)=>button(links,a,()=>loadView(true,i)))
- if(index===0)button(links,'Read full story',read)
- if(index>=0)button(links,'All writers',()=>loadView(true,-1),'back')
- if(city)button(links,'World view',()=>loadView(false,-1),'back')
+ atlas.classList.toggle('detail',city)
+ info.hidden=!city
+ info.replaceChildren()
+ if(city){
+  const title=index<0?'Singapore':authors[index]
+  const copy=index<0?'Choose a writer to see their journey.':excerpts[index]
+  const label=index<0?'Three fictional writers':'Singapore · Fictional excerpt'
+  info.innerHTML='<span class="caps">'+label+'</span><h2 tabindex="-1">'+title+'</h2><p>'+copy+'</p><div class="links"></div>'
+  const links=info.querySelector('.links')
+  if(index<0)authors.forEach((a,i)=>button(links,a,()=>loadView(true,i)))
+  if(index===0)button(links,'Read full story',read)
+  if(index>=0)button(links,'All writers',()=>loadView(true,-1),'back')
+  button(links,'World view',()=>loadView(false,-1),'back')
+  info.querySelector('h2').focus({preventScroll:true})
+ }else if(previous)map.querySelector('.place').focus({preventScroll:true})
  if(!reduce.matches&&previous!==city)map.querySelector('svg').animate([{opacity:.15,transform:'scale(.72)'},{opacity:1,transform:'scale(1)'}],{duration:560,easing:'ease-out'})
 }
 map.onpointerdown=e=>{
@@ -164,14 +271,20 @@ map.onpointerdown=e=>{
 }
 map.onpointermove=e=>{
  if(drag&&drag.id===e.pointerId){
-  const s=155/map.offsetWidth
+  const dx=e.clientX-drag.cx,dy=e.clientY-drag.cy
+  if(e.pointerType==='touch'&&!drag.rotating){
+   if(Math.hypot(dx,dy)<8)return
+   if(Math.abs(dy)>Math.abs(dx)){drag=null;return}
+   drag.rotating=true
+  }
+  const s=140/map.offsetWidth
   centre=[((drag.o[0]-(e.clientX-drag.cx)*s)%360+540)%360-180,clamp(drag.o[1]+(e.clientY-drag.cy)*s,-60,60)]
   if(!frame)frame=requestAnimationFrame(()=>{frame=0;drawMap()})
  }else if(!reduce.matches&&pointer.matches){
-  const bounds=map.getBoundingClientRect(),scale=bounds.width/560
+  const bounds=map.getBoundingClientRect(),scale=bounds.width/500
   map.querySelectorAll('#explore-Markers>circle,#explore-Markers>g').forEach(m=>{
    const c=m.tagName==='circle'?m:m.querySelector('circle')
-   const d=Math.hypot(e.clientX-bounds.left-c.cx.baseVal.value*scale,e.clientY-bounds.top-c.cy.baseVal.value*scale)
+   const d=Math.hypot(e.clientX-bounds.left-(c.cx.baseVal.value-30)*scale,e.clientY-bounds.top-(c.cy.baseVal.value-30)*scale)
    m.style.transform='scale('+(1+(zoomed?.18:.5)*clamp(1-d/93)**2)+')'
   })
  }
