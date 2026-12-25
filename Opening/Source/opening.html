@@ -59,7 +59,15 @@ header{position:absolute;z-index:5;right:clamp(12px,3vw,52px);top:calc(var(--mas
 #explore-Markers>circle,#explore-Markers>g{transform-box:fill-box;transform-origin:center;transition:transform .15s}
 .hint{display:flex;align-items:center;justify-content:center;gap:12px;font-size:clamp(13px,1.1vw,17px);letter-spacing:.01em}
 .hint:before{content:"";width:5px;height:5px;transform:rotate(45deg);background:var(--gold);order:1}
-.hint button{order:2;padding-block:10px;color:var(--red);text-decoration:underline;text-underline-offset:4px}
+.credit{order:2;color:var(--ink)}
+.credit em{font:italic 1.1em Flourish,Georgia,serif;color:#886634;margin-right:.22em}
+.credit strong{font-weight:400;letter-spacing:.15em}
+#atlas:not(.detail) #stage{overflow:clip}
+#world:not(.city) .place{width:clamp(44px,10%,68px);transform:translate(-50%,-50%) scale(var(--inverse,1))}
+#world:not(.city) #explore-Markers>circle{scale:var(--inverse,1);transition:transform .15s}
+#twin{position:fixed;top:0;left:0;z-index:99;pointer-events:none;width:184px;height:184px;image-rendering:pixelated}
+html.companion,html.companion *{cursor:none!important}
+
 #atlas.detail{grid-template:1fr / minmax(0,1.35fr) minmax(300px,1fr);padding:1dvh 5vw 5dvh;align-items:center;gap:4vw}
 .detail #stage{width:100%;height:100%}
 .detail .hint{display:none}
@@ -137,10 +145,12 @@ dialog{overscroll-behavior:contain;border-radius:12px}
 </div>
 <section id="atlas" aria-label="Globe explorer" inert>
 <div id="stage"><div id="world" role="group" aria-label="Indigo globe, drag to rotate"></div></div>
-<div class="hint"><span>Drag to rotate</span><button>Select Singapore to read</button></div>
+<div class="hint"><span>Drag to rotate</span><span class="credit"><em>Presented by</em> <strong>DNA</strong></span></div>
 <div id="info" hidden aria-live="polite"></div>
 </section>
 </main>
 <dialog aria-labelledby="readtitle"><div class="toolbar"><button id="lang">Bahasa Melayu</button><button class="close">Close ×</button></div><article></article></dialog>
 <audio preload="none" loop id="cafe" src="CAFE"></audio><audio preload="none" loop id="music" src="STRINGS"></audio>
+<canvas hidden id="twin" width="184" height="184" aria-hidden="true"></canvas>
+<img hidden alt="" id="poses" src="SPRITES">
 <script>LOGIC</script></body></html>

@@ -1,3 +1,4 @@
+import {mountTwin} from './twin.mjs'
 import {shape,draw,themes,home,authors} from './maps.mjs'
 const $=q=>document.querySelector(q),all=q=>Array.from(document.querySelectorAll(q))
 const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v))
@@ -132,10 +133,35 @@ function seek(value){
  if(reduce.matches){progress=target;paint()}
  else if(!tick){last=performance.now();tick=requestAnimationFrame(animate)}
 }
+// Keep map magnification independent of the title transition and the city view.
+let zoom=1,goal=1,zoomFrame=0,zoomStart=0,fromZoom=1
+function applyZoom(){
+ map.style.transform='scale('+zoom+')'
+ map.style.setProperty('--inverse',1/zoom)
+}
+function stepZoom(time){
+ const remaining=clamp(1-(time-zoomStart)/245)
+ zoom=goal+(fromZoom-goal)*remaining**3
+ applyZoom()
+ zoomFrame=zoom===goal?0:requestAnimationFrame(stepZoom)
+}
+function setZoom(value,instant=false){
+ const next=clamp(value,1,4)
+ if(!instant&&next===goal)return
+ fromZoom=zoom
+ zoomStart=performance.now()
+ goal=next
+ if(instant||reduce.matches){
+  cancelAnimationFrame(zoomFrame)
+  zoomFrame=0
+  zoom=goal
+  applyZoom()
+ }else if(!zoomFrame&&goal!==zoom)zoomFrame=requestAnimationFrame(stepZoom)
+}
 function go(globe){
  clearTimeout(snapTimer)
  menu(false)
- if(!globe&&zoomed)loadView(false,-1)
+ if(!globe){setZoom(1,true);if(zoomed||centre!==home)loadView(false,-1)}
  const focus=document.activeElement
  atlas.inert=!globe
  back.hidden=!globe
@@ -148,18 +174,21 @@ function go(globe){
 function settle(){go(target>=.5)}
 enter.onclick=()=>go(true)
 back.onclick=()=>go(false)
-$('.hint button').onclick=()=>loadView(true,-1)
 new ResizeObserver(measure).observe(hero)
 document.fonts.ready.then(measure)
 reduce.addEventListener('change',()=>{weave();settle()})
 measure()
 
 // Keep the document fixed. Wheel deltas drive depth until input pauses.
-// A vertical swipe on the globe returns to the title, a lateral drag rotates it.
+// Once the intro has settled, only the title button can return to it.
 addEventListener('wheel',e=>{
  if(dialog.open||e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)||!e.deltaY)return
  e.preventDefault()
  const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?innerHeight:1)
+ if(!atlas.inert){
+  if(!zoomed)setZoom(goal*Math.exp(-clamp(delta,-260,260)*.0026))
+  return
+ }
  if((target===0&&delta<0)||(target===1&&delta>0))return
  clearTimeout(snapTimer)
  menu(false)
@@ -170,19 +199,23 @@ let swipe=null
 hero.addEventListener('touchstart',e=>{
  if(e.touches.length!==1){swipe=null;settle();return}
  const t=e.touches[0]
- swipe={x:t.clientX,y:t.clientY,from:target,vertical:null}
+ swipe={x:t.clientX,y:t.clientY,from:target,vertical:null,level:atlas.inert?null:goal}
 },{passive:true})
 hero.addEventListener('touchmove',e=>{
  if(!swipe)return
  const t=e.touches[0],dx=t.clientX-swipe.x,dy=swipe.y-t.clientY
  if(swipe.vertical===null&&Math.hypot(dx,dy)>7)swipe.vertical=Math.abs(dy)>Math.abs(dx)
  if(swipe.vertical){
+  if(swipe.level!==null){
+   if(!zoomed)setZoom(swipe.level*Math.exp(-dy/230))
+   return
+  }
   clearTimeout(snapTimer)
   seek(swipe.from+dy/clamp(innerHeight*.32,110,300))
  }
 },{passive:true})
 function finishSwipe(){
- if(swipe?.vertical)settle()
+ if(swipe?.vertical&&swipe.level===null)settle()
  swipe=null
 }
 hero.addEventListener('touchend',finishSwipe)
@@ -192,10 +225,20 @@ addEventListener('keydown',e=>{
  if(e.key==='Escape'){
   if(!panel.hidden){menu(false);sound.focus()}
   else if(zoomed)loadView(who>=0,-1)
+  else if(!atlas.inert)setZoom(1)
   else go(false)
   return
  }
  if(e.key===' '&&e.target.closest('button'))return
+ if(!atlas.inert){
+  if(zoomed)return
+  if(['ArrowUp','PageUp','+','=','ArrowDown','PageDown','-','0','Home'].includes(e.key)){
+   e.preventDefault()
+   if(e.key==='Home'||e.key==='0'){loadView(false,-1);setZoom(1)}
+   else setZoom(goal*(['ArrowUp','PageUp','+','='].includes(e.key)?1.3:1/1.3))
+  }
+  return
+ }
  if(['ArrowDown','PageDown','End',' ','ArrowUp','PageUp','Home'].includes(e.key)){
   e.preventDefault()
   go(['ArrowDown','PageDown','End',' '].includes(e.key)&&!(e.key===' '&&e.shiftKey))
@@ -216,6 +259,7 @@ const story=[
 ]
 let lang=0
 const dialog=$('dialog')
+mountTwin($('#twin'),$('#poses'),dialog,reduce)
 function article(){
  const [title,...paras]=story[lang]
  $('article').lang=lang?'ms':'en'
@@ -246,6 +290,7 @@ function drawMap(){
  })
 }
 function loadView(city,index){
+ setZoom(1,true)
  const previous=zoomed
  zoomed=city;who=index;centre=home;drawMap()
  atlas.classList.toggle('detail',city)
@@ -277,7 +322,7 @@ map.onpointermove=e=>{
    if(Math.abs(dy)>Math.abs(dx)){drag=null;return}
    drag.rotating=true
   }
-  const s=140/map.offsetWidth
+  const s=140/(map.offsetWidth*zoom)
   centre=[((drag.o[0]-(e.clientX-drag.cx)*s)%360+540)%360-180,clamp(drag.o[1]+(e.clientY-drag.cy)*s,-60,60)]
   if(!frame)frame=requestAnimationFrame(()=>{frame=0;drawMap()})
  }else if(!reduce.matches&&pointer.matches){
